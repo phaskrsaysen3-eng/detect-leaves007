@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>ตรวจจับใบไม้สีน้ำตาลออนไลน์</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <script async src="https://docs.opencv.org/4.x/opencv.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f0f4f8;
+      text-align: center;
+    }
+
+    h1 {
+      color: #2d6a4f;
+      font-size: 5vw;
+      margin: 10px 0;
+    }
+
+    canvas {
+      width: 100vw;
+      height: 50vh;
+      background: #000;
+      border: 3px solid #2d6a4f;
+      display: block;
+      margin: 0 auto;
+    }
+
+    .controls {
+      position: fixed;
+      bottom: 0;
+      width: 100vw;
+      background: #f0f4f8;
+      padding: 6px 0;
+    }
+
+    button, input[type=file] {
+      width: 100vw;
+      padding: 16px;
+      font-size: 18px;
+      border: none;
+      cursor: pointer;
+      color: white;
+    }
+
+    button {
+      background: #40916c;
+    }
+
+    input[type=file] {
+      background: #1b4332;
+    }
+
+    #percent {
+      margin: 8px 0;
+      font-size: 18px;
+    }
+
+    @media (min-width: 768px) {
+      canvas {
+        width: 640px;
+        height: 480px;
+        margin-top: 20px;
+      }
+
+      .controls {
+        position: static;
+      }
+
+      button, input[type=file] {
+        width: auto;
+        margin: 5px;
+        border-radius: 10px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+<h1>🌿 ตรวจจับใบไม้สีน้ำตาล</h1>
+<p>ถ่ายรูปหรือเลือกไฟล์</p>
+
+<canvas id="canvas"></canvas>
+<h2 id="percent">สัดส่วนใบไม้สีน้ำตาล: 0%</h2>
+
+<div class="controls">
+  <!-- ปุ่มเดียว: สลับกล้อง -->
+  <button onclick="openCamera()">📸 ถ่ายรูป </button>
+
+  <!-- input กล้อง (ซ่อน) -->
+  <input
+    type="file"
+    id="cameraInput"
+    accept="image/*"
+    capture="environment"
+    style="display:none;"
+  >
+
+  <!-- เลือกไฟล์ -->
+  <input
+    type="file"
+    id="fileInput"
+    accept="image/*"
+  >
+</div>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const percentText = document.getElementById("percent");
+
+const cameraInput = document.getElementById("cameraInput");
+const fileInput   = document.getElementById("fileInput");
+const cameraBtn   = document.querySelector("button");
+
+let useBackCamera = true;
+
+/* ---------- เปิดกล้อง (สลับหน้า/หลัง) ---------- */
+function openCamera() {
+  useBackCamera = !useBackCamera;
+
+  cameraInput.setAttribute(
+    "capture",
+    useBackCamera ? "environment" : "user"
+  );
+
+  cameraBtn.innerText =
+    useBackCamera
+      ? "📸 ถ่ายรูป "
+      : "📸 ถ่ายรูป ";
+
+  cameraInput.click();
+}
+
+/* ---------- ใช้ร่วมกัน ---------- */
+cameraInput.addEventListener("change", handleImage);
+fileInput.addEventListener("change", handleImage);
+
+function handleImage(e) {
+  if (typeof cv === "undefined") {
+    alert("OpenCV ยังโหลดไม่เสร็จ");
+    return;
+  }
+
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const img = new Image();
+  img.onload = () => {
+    canvas.width  = img.width;
+    canvas.height = img.height;
+    ctx.drawImage(img, 0, 0);
+    processImage();
+  };
+  img.src = URL.createObjectURL(file);
+
+  e.target.value = ""; // รีเซ็ต input
+}
+
+/* ---------- ประมวลผลภาพ ---------- */
+function processImage() {
+  const src = cv.imread(canvas);
+  const hsv = new cv.Mat();
+
+  cv.cvtColor(src, hsv, cv.COLOR_RGBA2RGB);
+  cv.cvtColor(hsv, hsv, cv.COLOR_RGB2HSV);
+
+  const greenLow  = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [35, 40, 40, 0]);
+  const greenHigh = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [85, 255, 255, 255]);
+  const greenMask = new cv.Mat();
+  cv.inRange(hsv, greenLow, greenHigh, greenMask);
+
+  const brownLow  = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [10, 50, 50, 0]);
+  const brownHigh = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [30, 255, 255, 255]);
+  const brownMask = new cv.Mat();
+  cv.inRange(hsv, brownLow, brownHigh, brownMask);
+
+  const leafMask = new cv.Mat();
+  cv.bitwise_or(greenMask, brownMask, leafMask);
+
+  const result = new cv.Mat();
+  cv.bitwise_and(src, src, result, brownMask);
+  cv.imshow(canvas, result);
+
+  const brownPixels = cv.countNonZero(brownMask);
+  const leafPixels  = cv.countNonZero(leafMask);
+  const percent = leafPixels === 0 ? 0 : ((brownPixels / leafPixels) * 100).toFixed(2);
+
+  percentText.innerText = "สัดส่วนใบไม้สีน้ำตาล: " + percent + "%";
+
+  src.delete(); hsv.delete();
+  greenLow.delete(); greenHigh.delete(); greenMask.delete();
+  brownLow.delete(); brownHigh.delete(); brownMask.delete();
+  leafMask.delete(); result.delete();
+}
+</script>
+
+</body>
+</html>
